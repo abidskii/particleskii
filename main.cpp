@@ -55,6 +55,8 @@ int main(void) {
         size_t shaderSize;
 
         // Main loop
+
+        // Create Vertex Shader
         void *shaderBytes =
             SDL_LoadFile("build/shaders/triangle.vert.spv", &shaderSize);
         if (!shaderBytes) {
@@ -62,7 +64,56 @@ int main(void) {
                 throw SDL_Exception("SDL_LoadFile failed");
         }
         SDL_Log("Vertex shader: %zu bytes", shaderSize);
+        SDL_GPUShaderCreateInfo shaderInfo{};
+        shaderInfo.code = static_cast<const Uint8 *>(shaderBytes);
+        shaderInfo.code_size = shaderSize;
+        shaderInfo.format = SDL_GPU_SHADERFORMAT_SPIRV;
+        shaderInfo.stage = SDL_GPU_SHADERSTAGE_VERTEX;
+        shaderInfo.entrypoint = "main";
+
+        SDL_GPUShader *vertexShader = SDL_CreateGPUShader(device, &shaderInfo);
         SDL_free(shaderBytes);
+        if (!vertexShader) {
+
+                throw SDL_Exception("SDL_CreateGPUShader failed");
+        }
+
+        // Create Fragment Shader
+        shaderBytes =
+            SDL_LoadFile("build/shaders/triangle.frag.spv", &shaderSize);
+        if (!shaderBytes) {
+
+                throw SDL_Exception("SDL_LoadFile failed");
+        }
+        SDL_Log("Fragment shader: %zu bytes", shaderSize);
+        shaderInfo.code = static_cast<const Uint8 *>(shaderBytes);
+        shaderInfo.code_size = shaderSize;
+        shaderInfo.format = SDL_GPU_SHADERFORMAT_SPIRV;
+        shaderInfo.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+        shaderInfo.entrypoint = "main";
+
+        SDL_GPUShader *fragmentShader =
+            SDL_CreateGPUShader(device, &shaderInfo);
+        SDL_free(shaderBytes);
+        if (!fragmentShader) {
+
+                throw SDL_Exception("SDL_CreateGPUShader failed");
+        }
+
+        // Graphics pipeline
+        SDL_GPUColorTargetDescription colorTargetDescription{};
+        colorTargetDescription.format =
+            SDL_GetGPUSwapchainTextureFormat(device, window);
+
+        SDL_GPUGraphicsPipelineCreateInfo pipelineCreateInfo{};
+        pipelineCreateInfo.vertex_shader = vertexShader;
+        pipelineCreateInfo.fragment_shader = fragmentShader;
+        pipelineCreateInfo.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+        pipelineCreateInfo.target_info.color_target_descriptions =
+            &colorTargetDescription;
+        pipelineCreateInfo.target_info.num_color_targets = 1;
+        SDL_GPUGraphicsPipeline *graphicsPipline =
+            SDL_CreateGPUGraphicsPipeline(device, &pipelineCreateInfo);
 
         while (isRunning) {
                 while (SDL_PollEvent(&event)) {
@@ -96,13 +147,19 @@ int main(void) {
                         SDL_GPURenderPass *renderPass(SDL_BeginGPURenderPass(
                             commandBuffer, colorTargets.data(),
                             colorTargets.size(), NULL));
+                        SDL_BindGPUGraphicsPipeline(renderPass,
+                                                    graphicsPipline);
+                        SDL_DrawGPUPrimitives(renderPass, 3, 1, 0, 0);
                         SDL_EndGPURenderPass(renderPass);
                 }
                 if (!SDL_SubmitGPUCommandBuffer(commandBuffer))
                         throw SDL_Exception(
                             "SDL_SubmitGPUCommandBuffer failed");
         }
-        // Cleam up before exit
+        // Clean up before exit
+        SDL_ReleaseGPUGraphicsPipeline(device, graphicsPipline);
+        SDL_ReleaseGPUShader(device, vertexShader);
+        SDL_ReleaseGPUShader(device, fragmentShader);
         SDL_ReleaseWindowFromGPUDevice(device, window);
         SDL_DestroyGPUDevice(device);
         SDL_DestroyWindow(window);
